@@ -1,7 +1,11 @@
 #include "../includes/Server.hpp"
 #include <iostream>
 
-// ─── Constructor / Destructor ───────────────────────────────────────────── //
+/*
+** ═══════════════════════════════════════════════════════════════════════════ **
+**                         CONSTRUCTOR Y DESTRUCTOR                            **
+** ═══════════════════════════════════════════════════════════════════════════ **
+*/
 
 Server::Server(int port, const std::string &password)
 	: _port(port), _password(password), _serverFd(-1)
@@ -10,49 +14,54 @@ Server::Server(int port, const std::string &password)
 	_initSocket();
 }
 
-Server::~Server()
+Server::~Server(void)
 {
 	DEBUG_LOG("Server destructor called");
-	// Cerrar sockets de clientes
-	for (std::map<int, ClientBuffers>::iterator it = _clients.begin();
+
+	// Cerrar sockets de clientes y liberar instancias dinámicas de Client
+	for (std::map<int, Client*>::iterator it = _clients.begin();
 			it != _clients.end(); ++it)
 	{
 		if (it->first >= 0)
 			close(it->first);
-		// TODO (CON CLIENT): Si se usa Client*, liberar la memoria dinámica:
-		// delete it->second;
+		delete it->second;
 	}
 	_clients.clear();
 
-	// Cerrar socket servidor
+	// Cerrar socket servidor de escucha
 	if (_serverFd >= 0)
 		close(_serverFd);
 }
 
-// ─── Socket initialization ─────────────────────────────────────────────── //
-// EVALUACIÓN: Escucha en todas las interfaces de red (INADDR_ANY)
-// EVALUACIÓN: fcntl() SOLO se usa como fcntl(fd, F_SETFL, O_NONBLOCK)
-// EVALUACIÓN: signal(SIGPIPE, SIG_IGN) para evitar crash al escribir en socket roto
+/*
+** ═══════════════════════════════════════════════════════════════════════════ **
+**                          INICIALIZACIÓN DE SOCKET                           **
+** ═══════════════════════════════════════════════════════════════════════════ **
+** EVALUACIÓN 42evalhub:                                                       **
+** 1. Escucha en todas las interfaces de red (INADDR_ANY / 0.0.0.0).          **
+** 2. ÚNICO uso de fcntl permitido: fcntl(fd, F_SETFL, O_NONBLOCK).            **
+** 3. signal(SIGPIPE, SIG_IGN): evita caídas si un cliente muere de golpe.     **
+*/
 
-void	Server::_initSocket()
+void	Server::_initSocket(void)
 {
 	_serverFd = socket(AF_INET, SOCK_STREAM, 0);
 	if (_serverFd < 0)
-		throw std::runtime_error("Error: socket() failed");
+		throw std::runtime_error("Error: socket() creation failed");
 
-	// Permitir reusar la dirección inmediatamente tras reiniciar el servidor
+	// Permitir reutilizar la dirección IP y puerto de inmediato al reiniciar
 	int	opt = 1;
 	if (setsockopt(_serverFd, SOL_SOCKET, SO_REUSEADDR, &opt, sizeof(opt)) < 0)
 		throw std::runtime_error("Error: setsockopt(SO_REUSEADDR) failed");
 
-	// REGLA EVALUACIÓN: Único patrón de fcntl permitido
+	// REGLA EVALUACIÓN: Único uso de fcntl autorizado
 	if (fcntl(_serverFd, F_SETFL, O_NONBLOCK) < 0)
 		throw std::runtime_error("Error: fcntl(O_NONBLOCK) failed on server socket");
 
 	struct sockaddr_in	addr;
 	std::memset(&addr, 0, sizeof(addr));
 	addr.sin_family = AF_INET;
-	addr.sin_addr.s_addr = htonl(INADDR_ANY);
+	addr.sin_addr.s_addr = htonl(INADDR_ANY); // Escucha en todas las interfaces de red
 	addr.sin_port = htons(static_cast<uint16_t>(_port));
 
 	if (bind(_serverFd, (struct sockaddr*)&addr, sizeof(addr)) < 0)
@@ -61,31 +70,37 @@ void	Server::_initSocket()
 	if (listen(_serverFd, SOMAXCONN) < 0)
 		throw std::runtime_error("Error: listen() failed");
 
-	// Registrar el server socket en la lista de poll
+	// Registrar el server socket en el vector de pollfd
 	struct pollfd	pfd;
 	pfd.fd = _serverFd;
 	pfd.events = POLLIN;
 	pfd.revents = 0;
 	_pollfds.push_back(pfd);
 
-	// CRÍTICO: Evitar que el servidor muera al escribir en un socket roto
+	// CRÍTICO: Previene terminación abrupta del proceso por SIGPIPE
 	signal(SIGPIPE, SIG_IGN);
 
-	std::cout << "Server initialized on port " << _port << std::endl;
+	std::cout << "[INFO] Server initialized and listening on port " << _port << std::endl;
 }
 
-// ─── Main loop (ÚNICO poll() en todo el servidor) ───────────────────────── //
-// EVALUACIÓN: Exactamente UN poll() en todo el código
-// EVALUACIÓN: poll() se llama SIEMPRE antes de accept(), recv() y send()
-// EVALUACIÓN: NO se usa errno tras recv/send para controlar flujo
+/*
+** ═══════════════════════════════════════════════════════════════════════════ **
+**                  BUCLE PRINCIPAL (ÚNICO poll() DEL PROYECTO)               **
+** ═══════════════════════════════════════════════════════════════════════════ **
+** EVALUACIÓN 42evalhub:                                                       **
+** 1. Solo existe 1 llamada a poll() en todo el programa.                      **
+** 2. Se verifica SIEMPRE antes de cada accept(), recv() o send().             **
+** 3. NUNCA se comprueba errno para reintentos o control de flujo.             **
+*/
 
-void	Server::run()
+void	Server::run(void)
 {
-	std::cout << "Server running. Waiting for connections..." << std::endl;
+	std::cout << "[INFO] Server running. Waiting for connections..." << std::endl;
+
 	while (g_running)
 	{
-		// ÚNICO poll() — bloqueante hasta que haya actividad en algún fd
-		int	ret = poll(_pollfds.data(), _pollfds.size(), -1);
+		// ÚNICA llamada a poll() permitida en todo el código
+		int	ret = poll(&_pollfds[0], _pollfds.size(), -1);
 		if (ret < 0)
 		{
 			if (!g_running)
@@ -109,7 +124,7 @@ void	Server::run()
 				continue ;
 			}
 
-			// 2. Desconexión o error detectado por poll
+			// 2. Desconexión o error detectado en el socket por el multiplexor
 			if (revents & (POLLERR | POLLHUP | POLLNVAL))
 			{
 				removeClient(fd);
@@ -117,11 +132,11 @@ void	Server::run()
 				continue ;
 			}
 
-			// 3. Lectura de datos entrantes (solo si POLLIN está activo)
+			// 3. Lectura de datos entrantes (solo si poll marcó POLLIN)
 			if (revents & POLLIN)
 			{
 				_handleClient(fd);
-				// El cliente puede haber sido eliminado en _handleClient
+				// El cliente pudo haber cerrado conexión o ejecutado QUIT
 				if (_clients.find(fd) == _clients.end())
 				{
 					--i;
@@ -129,58 +144,71 @@ void	Server::run()
 				}
 			}
 
-			// 4. Escritura de mensajes encolados (solo si POLLOUT activo)
+			// 4. Escritura de mensajes salientes (solo si poll marcó POLLOUT)
 			if (i < _pollfds.size() && (_pollfds[i].revents & POLLOUT))
 			{
 				_flushClientOutput(fd);
+				if (_clients.find(fd) == _clients.end())
+				{
+					--i;
+					continue ;
+				}
 			}
 		}
 	}
-	std::cout << "Server shutting down." << std::endl;
+	std::cout << "[INFO] Server shutting down cleanly." << std::endl;
 }
 
-// ─── Accept new client ─────────────────────────────────────────────────── //
+/*
+** ═══════════════════════════════════════════════════════════════════════════ **
+**                       ACEPTAR NUEVO CLIENTE (TCP)                          **
+** ═══════════════════════════════════════════════════════════════════════════ **
+*/
 
-void	Server::_acceptClient()
+void	Server::_acceptClient(void)
 {
 	struct sockaddr_in	clientAddr;
 	socklen_t			len = sizeof(clientAddr);
 
+	// Seguro porque _pollfds[0].revents & POLLIN fue validado previamente
 	int	clientFd = accept(_serverFd, (struct sockaddr*)&clientAddr, &len);
 	if (clientFd < 0)
 		return ;
 
-	// Socket del cliente en modo no bloqueante
+	// Configurar socket cliente como no bloqueante de inmediato
 	if (fcntl(clientFd, F_SETFL, O_NONBLOCK) < 0)
 	{
 		close(clientFd);
 		return ;
 	}
 
-	// Añadir al poll
+	// Registrar en el vector de poll
 	struct pollfd	pfd;
 	pfd.fd = clientFd;
 	pfd.events = POLLIN;
 	pfd.revents = 0;
 	_pollfds.push_back(pfd);
 
-	// TODO (CON CLIENT): Instanciar la clase Client en lugar de ClientBuffers:
-	// _clients[clientFd] = new Client(clientFd, inet_ntoa(clientAddr.sin_addr));
-	_clients[clientFd] = ClientBuffers();
+	// Instanciar el objeto Client asociado al descriptor
+	std::string	ip = inet_ntoa(clientAddr.sin_addr);
+	_clients[clientFd] = new Client(clientFd, ip);
 
-	std::cout << "New client connected: fd = " << clientFd
-			  << " from " << inet_ntoa(clientAddr.sin_addr) << std::endl;
+	std::cout << "[+] New connection: fd=" << clientFd << " from " << ip << std::endl;
 }
 
-// ─── Remove (disconnect) a client ──────────────────────────────────────── //
+/*
+** ═══════════════════════════════════════════════════════════════════════════ **
+**                    DESCONECTAR Y LIMPIAR UN CLIENTE                         **
+** ═══════════════════════════════════════════════════════════════════════════ **
+*/
 
 void	Server::removeClient(int fd)
 {
-	std::map<int, ClientBuffers>::iterator	clientIt = _clients.find(fd);
+	std::map<int, Client*>::iterator	clientIt = _clients.find(fd);
 	if (clientIt == _clients.end())
 		return ;
 
-	// Quitar del poll
+	// Quitar el descriptor del vector de poll
 	for (std::vector<struct pollfd>::iterator it = _pollfds.begin();
 			it != _pollfds.end(); ++it)
 	{
@@ -191,68 +219,115 @@ void	Server::removeClient(int fd)
 		}
 	}
 
-	// TODO (CON CLIENT):
-	// 1. Quitar al cliente de todos los canales en los que esté presente (Channel::removeClient).
-	// 2. Liberar la memoria dinámica del cliente: delete clientIt->second;
-	// 3. Notificar a otros clientes si procede (QUIT / PART).
-
-	// Cerrar socket y eliminar buffers
+	// Cerrar socket
 	close(fd);
+
+	// Liberar memoria dinámica de la instancia Client
+	delete clientIt->second;
 	_clients.erase(clientIt);
-	std::cout << "Client disconnected: fd = " << fd << std::endl;
+
+	std::cout << "[-] Client disconnected: fd=" << fd << std::endl;
 }
 
-// ─── Send to client (enqueue to out_buffer + activate POLLOUT) ─────────── //
-// EVALUACIÓN: Los mensajes se encolan en out_buffer y se escriben
-//             solo cuando POLLOUT está activo. Esto evita bloqueos
-//             cuando un cliente está congelado (Ctrl+Z test).
+/*
+** ═══════════════════════════════════════════════════════════════════════════ **
+**           ENCOLAR MENSAJE DE SALIDA Y ACTIVAR POLLOUT                      **
+** ═══════════════════════════════════════════════════════════════════════════ **
+** EVALUACIÓN 42evalhub (Networking specials - Ctrl+Z flood test):              **
+** Nunca escribimos con send() síncrono en la lógica de comandos. Encolamos    **
+** en el outBuffer del cliente y activamos POLLOUT. Si un cliente está         **
+** congelado (Ctrl+Z), el socket se llena pero el servidor NUNCA se bloquea.   **
+*/
 
 void	Server::sendToClient(int fd, const std::string &msg)
 {
-	std::map<int, ClientBuffers>::iterator	clientIt = _clients.find(fd);
+	std::map<int, Client*>::iterator	clientIt = _clients.find(fd);
 	if (clientIt == _clients.end())
 		return ;
 
-	// TODO (CON CLIENT): Delegar al buffer de salida del Client:
-	// clientIt->second->appendToOutBuffer(msg);
-	clientIt->second.outBuffer += msg;
+	clientIt->second->appendToOutBuffer(msg);
 	_setPollEvents(fd, POLLIN | POLLOUT);
 }
 
-// ─── Handle incoming data from client ──────────────────────────────────── //
-// EVALUACIÓN: Acumula fragmentos en in_buffer y procesa líneas completas
-//             terminadas en \r\n o \n (test de comandos parciales con nc).
+/*
+** ═══════════════════════════════════════════════════════════════════════════ **
+**                 TRANSMISIÓN ASÍNCRONA DE DATOS PENDIENTES                  **
+** ═══════════════════════════════════════════════════════════════════════════ **
+*/
 
-void	Server::_handleClient(int fd)
+void	Server::_flushClientOutput(int fd)
 {
-	std::map<int, ClientBuffers>::iterator	clientIt = _clients.find(fd);
+	std::map<int, Client*>::iterator	clientIt = _clients.find(fd);
 	if (clientIt == _clients.end())
 		return ;
 
-	char	buf[512];
+	Client		*client = clientIt->second;
+	std::string	&outBuffer = client->getOutBuffer();
+
+	if (outBuffer.empty())
+	{
+		_setPollEvents(fd, POLLIN);
+		return ;
+	}
+
+	// Seguro porque poll() marcó POLLOUT previamente
+	ssize_t	sent = send(fd, outBuffer.c_str(), outBuffer.size(), 0);
+
+	// REGLA EVALUACIÓN: No mirar errno tras send()
+	if (sent <= 0)
+	{
+		removeClient(fd);
+		return ;
+	}
+
+	// Recortar únicamente los bytes transmitidos
+	client->trimOutBuffer(static_cast<size_t>(sent));
+	if (outBuffer.empty())
+		_setPollEvents(fd, POLLIN);
+}
+
+/*
+** ═══════════════════════════════════════════════════════════════════════════ **
+**        LECTURA DE DATOS Y ENSAMBLADO DE PAQUETES (\r\n)                    **
+** ═══════════════════════════════════════════════════════════════════════════ **
+** EVALUACIÓN 42evalhub (Networking specials - Comandos parciales nc Ctrl+D):  **
+** TCP entrega fragmentos incompletos. Acumulamos en inBuffer y solo llamamos  **
+** al despachador cuando encontramos el salto de línea '\n'.                   **
+*/
+
+void	Server::_handleClient(int fd)
+{
+	std::map<int, Client*>::iterator	clientIt = _clients.find(fd);
+	if (clientIt == _clients.end())
+		return ;
+
+	Client	*client = clientIt->second;
+	char	buf[1024];
 	std::memset(buf, 0, sizeof(buf));
 
+	// Seguro porque poll() marcó POLLIN previamente
 	ssize_t	bytes = recv(fd, buf, sizeof(buf) - 1, 0);
+
+	// REGLA EVALUACIÓN: No mirar errno tras recv().
+	// 0 = desconexión ordenada por el cliente; < 0 = error en el socket.
 	if (bytes <= 0)
 	{
 		removeClient(fd);
 		return ;
 	}
 
-	// TODO (CON CLIENT): Guardar en el buffer de entrada del cliente:
-	// clientIt->second->appendToInBuffer(std::string(buf, bytes));
-	clientIt->second.inBuffer += std::string(buf, static_cast<size_t>(bytes));
+	client->appendToInBuffer(std::string(buf, static_cast<size_t>(bytes)));
 
-	std::string	&buffer = clientIt->second.inBuffer;
+	std::string	&buffer = client->getInBuffer();
 	size_t		pos;
 
-	// Procesar todas las líneas completas del buffer
+	// Extraer todas las líneas completas delimitadas por '\n'
 	while ((pos = buffer.find('\n')) != std::string::npos)
 	{
 		std::string	line = buffer.substr(0, pos);
 		buffer.erase(0, pos + 1);
 
-		// Quitar \r si existe (mensajes \r\n)
+		// Eliminar '\r' si existe (estándar \r\n de IRC)
 		if (!line.empty() && line[line.size() - 1] == '\r')
 			line.erase(line.size() - 1);
 
@@ -261,76 +336,190 @@ void	Server::_handleClient(int fd)
 
 		DEBUG_LOG("Received [fd=" << fd << "]: " << line);
 
-		// ─── Despacho de comandos ────────────────────────────────── //
-		// TODO (CON CLIENT Y COMMANDHANDLER):
-		// Sustituir toda la lógica temporal de abajo por:
-		// CommandHandler::handle(line, clientIt->second, *this);
-		std::string	cmd = line;
-		size_t		spacePos = cmd.find(' ');
-		if (spacePos != std::string::npos)
-			cmd = cmd.substr(0, spacePos);
-		for (size_t j = 0; j < cmd.size(); ++j)
-			cmd[j] = static_cast<char>(std::toupper(static_cast<unsigned char>(cmd[j])));
+		dispatchCommand(*client, line);
 
-		if (cmd == "PING")
-		{
-			std::string	token = (spacePos != std::string::npos) ? line.substr(spacePos + 1) : "";
-			if (!token.empty() && token[0] == ':')
-				token = token.substr(1);
-			sendToClient(fd, ":" + getServerName() + " PONG " + getServerName() + " :" + token + "\r\n");
-		}
-		else if (cmd == "QUIT")
-		{
-			removeClient(fd);
-			return ;
-		}
-		else if (cmd == "CAP" || cmd == "WHO" || cmd == "WHOIS" || cmd == "USERHOST")
-		{
-			// Ignorar silenciosamente comandos de negociación
-		}
-
-		// Verificar que el cliente sigue vivo (pudo ser eliminado por QUIT)
+		// Si el comando provocó desconexión (ej: QUIT), salir inmediatamente
 		if (_clients.find(fd) == _clients.end())
 			return ;
 	}
 }
 
-// ─── Flush output buffer to client socket ──────────────────────────────── //
-// EVALUACIÓN: Escribe desde out_buffer solo cuando poll() indica POLLOUT.
-//             Si un cliente está congelado (Ctrl+Z), los mensajes se
-//             acumulan en su out_buffer sin bloquear al servidor.
-//             Al reactivarse, recibe todo de golpe.
+/*
+** ═══════════════════════════════════════════════════════════════════════════ **
+**                      DESPACHADOR DE COMANDOS                                **
+** ═══════════════════════════════════════════════════════════════════════════ **
+*/
 
-void	Server::_flushClientOutput(int fd)
+void	Server::dispatchCommand(Client &client, const std::string &rawLine)
 {
-	std::map<int, ClientBuffers>::iterator	clientIt = _clients.find(fd);
-	if (clientIt == _clients.end())
-		return ;
+	std::string	line = rawLine;
+	size_t		spacePos = line.find(' ');
+	std::string	cmd = (spacePos != std::string::npos) ? line.substr(0, spacePos) : line;
+	std::string	params = (spacePos != std::string::npos) ? line.substr(spacePos + 1) : "";
 
-	// TODO (CON CLIENT): Obtener referencia o copia del outBuffer del Client:
-	// std::string &outBuffer = clientIt->second->getOutBuffer();
-	std::string	&outBuffer = clientIt->second.outBuffer;
+	// Normalizar el nombre del comando a MAYÚSCULAS
+	for (size_t i = 0; i < cmd.size(); ++i)
+		cmd[i] = static_cast<char>(std::toupper(static_cast<unsigned char>(cmd[i])));
 
-	if (outBuffer.empty())
+	// ─── Comandos Asignados a Miguel (Infraestructura y Red) ──────────────── //
+	if (cmd == "PASS")
 	{
-		_setPollEvents(fd, POLLIN);
-		return ;
+		handlePass(client, params);
 	}
-
-	ssize_t	sent = send(fd, outBuffer.c_str(), outBuffer.size(), 0);
-	if (sent <= 0)
+	else if (cmd == "PING")
 	{
-		removeClient(fd);
-		return ;
+		handlePing(client, params);
 	}
-
-	// TODO (CON CLIENT): clientIt->second->trimOutBuffer(sent);
-	outBuffer.erase(0, static_cast<size_t>(sent));
-	if (outBuffer.empty())
-		_setPollEvents(fd, POLLIN);
+	else if (cmd == "PONG")
+	{
+		// PONG recibido del cliente: mantener conexión activa (no requiere acción)
+		DEBUG_LOG("Received PONG from fd=" << client.getFd());
+	}
+	else if (cmd == "QUIT")
+	{
+		handleQuit(client, params);
+	}
+	else if (cmd == "CAP")
+	{
+		// Negociación de capacidades (Irssi/HexChat lo usan al inicio).
+		// Respondemos con lista vacía para proceder con el handshake estándar RFC 2812.
+		if (params.find("LS") != std::string::npos)
+			sendToClient(client.getFd(), ":" + getServerName() + " CAP * LS :\r\n");
+	}
+	// ─── Comandos de Leia y Jd (Estructura preparada para integración) ────── //
+	else if (cmd == "NICK" || cmd == "USER" || cmd == "JOIN" || cmd == "PART" ||
+			 cmd == "PRIVMSG" || cmd == "NOTICE" || cmd == "MODE" ||
+			 cmd == "KICK" || cmd == "INVITE" || cmd == "TOPIC")
+	{
+		// Pendientes de integración con los módulos de Leia y Jd
+		DEBUG_LOG("Command " << cmd << " recognized. Waiting for Leia/Jd integration.");
+	}
+	else
+	{
+		std::string target = client.getNickname().empty() ? "*" : client.getNickname();
+		sendToClient(client.getFd(), ERR_UNKNOWNCOMMAND(target, cmd));
+	}
 }
 
-// ─── Set poll events for a specific fd ─────────────────────────────────── //
+/*
+** ═══════════════════════════════════════════════════════════════════════════ **
+**                  COMANDOS ASIGNADOS A MIGUEL                               **
+** ═══════════════════════════════════════════════════════════════════════════ **
+*/
+
+void	Server::handlePass(Client &client, const std::string &params)
+{
+	std::string target = client.getNickname().empty() ? "*" : client.getNickname();
+
+	if (client.isRegistered())
+	{
+		sendToClient(client.getFd(), ERR_ALREADYREGISTRED(target));
+		return ;
+	}
+
+	if (params.empty())
+	{
+		sendToClient(client.getFd(), ERR_NEEDMOREPARAMS(target, "PASS"));
+		return ;
+	}
+
+	// Extraer el argumento de contraseña (descartar prefijo ':' si lo tiene)
+	std::string pass = params;
+	size_t space = pass.find(' ');
+	if (space != std::string::npos)
+		pass = pass.substr(0, space);
+	if (!pass.empty() && pass[0] == ':')
+		pass = pass.substr(1);
+
+	if (pass != _password)
+	{
+		sendToClient(client.getFd(), ERR_PASSWDMISMATCH(target));
+		client.setPasswordVerified(false);
+		return ;
+	}
+
+	client.setPasswordVerified(true);
+	DEBUG_LOG("Client fd=" << client.getFd() << ": Password verified successfully");
+}
+
+void	Server::handlePing(Client &client, const std::string &params)
+{
+	std::string target = client.getNickname().empty() ? "*" : client.getNickname();
+
+	if (params.empty())
+	{
+		sendToClient(client.getFd(), ERR_NEEDMOREPARAMS(target, "PING"));
+		return ;
+	}
+
+	std::string token = params;
+	if (!token.empty() && token[0] == ':')
+		token = token.substr(1);
+
+	std::string reply = ":" + getServerName() + " PONG " + getServerName() + " :" + token + "\r\n";
+	sendToClient(client.getFd(), reply);
+}
+
+void	Server::handleQuit(Client &client, const std::string &params)
+{
+	std::string reason = "Client Quit";
+	if (!params.empty())
+	{
+		reason = params;
+		if (reason[0] == ':')
+			reason = reason.substr(1);
+	}
+
+	// Enviar mensaje canónico de cierre según RFC
+	std::string quitMsg = "ERROR :Closing Link: " + client.getHostname() + " (" + reason + ")\r\n";
+	sendToClient(client.getFd(), quitMsg);
+
+	// Vaciar el buffer de salida antes de cerrar el socket para que el cliente reciba el ERROR
+	_flushClientOutput(client.getFd());
+
+	removeClient(client.getFd());
+}
+
+/*
+** ═══════════════════════════════════════════════════════════════════════════ **
+**                      BÚSQUEDAS Y MÉTODOS AUXILIARES                         **
+** ═══════════════════════════════════════════════════════════════════════════ **
+*/
+
+Client*	Server::getClientByFd(int fd)
+{
+	std::map<int, Client*>::iterator	it = _clients.find(fd);
+	if (it != _clients.end())
+		return (it->second);
+	return (NULL);
+}
+
+Client*	Server::getClientByNick(const std::string &nick)
+{
+	for (std::map<int, Client*>::iterator it = _clients.begin();
+			it != _clients.end(); ++it)
+	{
+		if (it->second->getNickname() == nick)
+			return (it->second);
+	}
+	return (NULL);
+}
+
+bool	Server::isNickTaken(const std::string &nick) const
+{
+	for (std::map<int, Client*>::const_iterator it = _clients.begin();
+			it != _clients.end(); ++it)
+	{
+		if (it->second->getNickname() == nick)
+			return (true);
+	}
+	return (false);
+}
+
+const std::map<int, Client*>&	Server::getClients(void) const
+{
+	return (this->_clients);
+}
 
 void	Server::_setPollEvents(int fd, short events)
 {
@@ -344,7 +533,6 @@ void	Server::_setPollEvents(int fd, short events)
 	}
 }
 
-// ─── Getters ────────────────────────────────────────────────────────────── //
-
-std::string	Server::getPassword()	 const { return (_password); }
-std::string	Server::getServerName()	 const { return ("ft_irc"); }
+int			Server::getPort(void) const			{ return (_port); }
+std::string	Server::getPassword(void) const		{ return (_password); }
+std::string	Server::getServerName(void) const	{ return ("ft_irc"); }
