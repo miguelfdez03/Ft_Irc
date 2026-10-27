@@ -50,6 +50,7 @@ class Server
 		void	_handleClient(int fd);
 		void	_flushClientOutput(int fd);
 		void	_setPollEvents(int fd, short events);
+		void	_checkRegistration(Client &client);
 
 		// ─── Prohibidos (Forma Canónica Ortodoxa) ────────────────────────── //
 		Server(void) { throw invalidConstructorCall(); }
