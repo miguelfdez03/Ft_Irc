@@ -9,10 +9,12 @@ OBJ_DIR		= obj
 SRCS		= $(SRC_DIR)/main.cpp \
 			  $(SRC_DIR)/Server.cpp \
 			  $(SRC_DIR)/Client.cpp \
-			  $(SRC_DIR)/CodeUtils.cpp
-# Descomentar al añadir los nuevos archivos:
-#			  $(SRC_DIR)/Channel.cpp \
-#			  $(SRC_DIR)/CommandHandler.cpp
+			  $(SRC_DIR)/CodeUtils.cpp \
+			  $(SRC_DIR)/Channel.cpp \
+			  $(SRC_DIR)/cmd_topic.cpp \
+			  $(SRC_DIR)/cmd_invite.cpp \
+			  $(SRC_DIR)/cmd_kick.cpp \
+			  $(SRC_DIR)/cmd_mode.cpp
 
 OBJS		= $(patsubst $(SRC_DIR)/%.cpp, $(OBJ_DIR)/%.o, $(SRCS))
 

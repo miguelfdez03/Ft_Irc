@@ -1,4 +1,3 @@
-
 #ifndef CHANNEL_HPP
 #define CHANNEL_HPP
 
@@ -80,4 +79,3 @@ public:
 };
 
 #endif
-

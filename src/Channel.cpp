@@ -1,4 +1,3 @@
-
 #include "../includes/Channel.hpp"
 #include "../includes/Client.hpp"
 #include "../includes/Server.hpp"
@@ -234,4 +233,3 @@ bool Channel::isInvited(int fd) const
 {
     return (_invitedFds.find(fd) != _invitedFds.end());
 }
-

@@ -1,5 +1,7 @@
 #include "../includes/Server.hpp"
+#include "../includes/OperatorCommands.hpp"
 #include <iostream>
+#include <set>
 
 /*
 ** ═══════════════════════════════════════════════════════════════════════════ **
@@ -17,6 +19,14 @@ Server::Server(int port, const std::string &password)
 Server::~Server(void)
 {
 	DEBUG_LOG("Server destructor called");
+
+	// Liberar canales dinámicos
+	for (std::map<std::string, Channel*>::iterator it = _channels.begin();
+			it != _channels.end(); ++it)
+	{
+		delete it->second;
+	}
+	_channels.clear();
 
 	// Cerrar sockets de clientes y liberar instancias dinámicas de Client
 	for (std::map<int, Client*>::iterator it = _clients.begin();
@@ -219,6 +229,21 @@ void	Server::removeClient(int fd)
 		}
 	}
 
+	// Quitar el cliente de todos los canales
+	std::vector<std::string> emptyChans;
+	for (std::map<std::string, Channel*>::iterator it = _channels.begin();
+			it != _channels.end(); ++it)
+	{
+		it->second->removeClient(fd);
+		if (it->second->getUserCount() == 0)
+			emptyChans.push_back(it->first);
+	}
+	for (size_t i = 0; i < emptyChans.size(); ++i)
+	{
+		delete _channels[emptyChans[i]];
+		_channels.erase(emptyChans[i]);
+	}
+
 	// Cerrar socket
 	close(fd);
 
@@ -350,6 +375,31 @@ void	Server::_handleClient(int fd)
 ** ═══════════════════════════════════════════════════════════════════════════ **
 */
 
+static std::vector<std::string> parseParams(const std::string &paramStr)
+{
+	std::vector<std::string> params;
+	size_t i = 0;
+	size_t len = paramStr.size();
+
+	while (i < len)
+	{
+		while (i < len && paramStr[i] == ' ')
+			++i;
+		if (i >= len)
+			break ;
+		if (paramStr[i] == ':')
+		{
+			params.push_back(paramStr.substr(i + 1));
+			break ;
+		}
+		size_t start = i;
+		while (i < len && paramStr[i] != ' ')
+			++i;
+		params.push_back(paramStr.substr(start, i - start));
+	}
+	return params;
+}
+
 void	Server::dispatchCommand(Client &client, const std::string &rawLine)
 {
 	std::string	line = rawLine;
@@ -361,7 +411,7 @@ void	Server::dispatchCommand(Client &client, const std::string &rawLine)
 	for (size_t i = 0; i < cmd.size(); ++i)
 		cmd[i] = static_cast<char>(std::toupper(static_cast<unsigned char>(cmd[i])));
 
-	// ─── Comandos Asignados a Miguel (Infraestructura y Red) ──────────────── //
+	// ─── Comandos de Autenticación y Red ──────────────────────────────────── //
 	if (cmd == "PASS")
 	{
 		handlePass(client, params);
@@ -372,7 +422,6 @@ void	Server::dispatchCommand(Client &client, const std::string &rawLine)
 	}
 	else if (cmd == "PONG")
 	{
-		// PONG recibido del cliente: mantener conexión activa (no requiere acción)
 		DEBUG_LOG("Received PONG from fd=" << client.getFd());
 	}
 	else if (cmd == "QUIT")
@@ -381,18 +430,68 @@ void	Server::dispatchCommand(Client &client, const std::string &rawLine)
 	}
 	else if (cmd == "CAP")
 	{
-		// Negociación de capacidades (Irssi/HexChat lo usan al inicio).
-		// Respondemos con lista vacía para proceder con el handshake estándar RFC 2812.
 		if (params.find("LS") != std::string::npos)
 			sendToClient(client.getFd(), ":" + getServerName() + " CAP * LS :\r\n");
 	}
-	// ─── Comandos de Leia y Jd (Estructura preparada para integración) ────── //
-	else if (cmd == "NICK" || cmd == "USER" || cmd == "JOIN" || cmd == "PART" ||
-			 cmd == "PRIVMSG" || cmd == "NOTICE" || cmd == "MODE" ||
-			 cmd == "KICK" || cmd == "INVITE" || cmd == "TOPIC")
+	else if (cmd == "NICK")
 	{
-		// Pendientes de integración con los módulos de Leia y Jd
-		DEBUG_LOG("Command " << cmd << " recognized. Waiting for Leia/Jd integration.");
+		handleNick(client, params);
+	}
+	else if (cmd == "USER")
+	{
+		handleUser(client, params);
+	}
+	else if (cmd == "JOIN")
+	{
+		handleJoin(client, params);
+	}
+	else if (cmd == "PART")
+	{
+		handlePart(client, params);
+	}
+	else if (cmd == "PRIVMSG")
+	{
+		handlePrivmsg(client, params);
+	}
+	else if (cmd == "NOTICE")
+	{
+		handleNotice(client, params);
+	}
+	else if (cmd == "TOPIC")
+	{
+		if (!client.isRegistered())
+		{
+			sendToClient(client.getFd(), ERR_NOTREGISTERED(client.getNickname().empty() ? "*" : client.getNickname()));
+			return ;
+		}
+		handleTopic(*this, client, parseParams(params));
+	}
+	else if (cmd == "INVITE")
+	{
+		if (!client.isRegistered())
+		{
+			sendToClient(client.getFd(), ERR_NOTREGISTERED(client.getNickname().empty() ? "*" : client.getNickname()));
+			return ;
+		}
+		handleInvite(*this, client, parseParams(params));
+	}
+	else if (cmd == "KICK")
+	{
+		if (!client.isRegistered())
+		{
+			sendToClient(client.getFd(), ERR_NOTREGISTERED(client.getNickname().empty() ? "*" : client.getNickname()));
+			return ;
+		}
+		handleKick(*this, client, parseParams(params));
+	}
+	else if (cmd == "MODE")
+	{
+		if (!client.isRegistered())
+		{
+			sendToClient(client.getFd(), ERR_NOTREGISTERED(client.getNickname().empty() ? "*" : client.getNickname()));
+			return ;
+		}
+		handleMode(*this, client, parseParams(params));
 	}
 	else
 	{
@@ -440,6 +539,7 @@ void	Server::handlePass(Client &client, const std::string &params)
 
 	client.setPasswordVerified(true);
 	DEBUG_LOG("Client fd=" << client.getFd() << ": Password verified successfully");
+	_checkRegistration(client);
 }
 
 void	Server::handlePing(Client &client, const std::string &params)
@@ -478,6 +578,299 @@ void	Server::handleQuit(Client &client, const std::string &params)
 	_flushClientOutput(client.getFd());
 
 	removeClient(client.getFd());
+}
+
+/*
+** ═══════════════════════════════════════════════════════════════════════════ **
+**                  GESTIÓN DE REGISTRO Y COMANDOS DE CANAL                   **
+** ═══════════════════════════════════════════════════════════════════════════ **
+*/
+
+void	Server::_checkRegistration(Client &client)
+{
+	if (client.isRegistered())
+		return ;
+	if (client.hasPassword() && !client.getNickname().empty() && !client.getUsername().empty())
+	{
+		client.setRegistered(true);
+		std::string nick = client.getNickname();
+		sendToClient(client.getFd(), RPL_WELCOME(nick, client.getPrefix()));
+		sendToClient(client.getFd(), RPL_YOURHOST(nick));
+		sendToClient(client.getFd(), RPL_CREATED(nick));
+		sendToClient(client.getFd(), RPL_MYINFO(nick));
+		DEBUG_LOG("Client fd=" << client.getFd() << " registered successfully as " << nick);
+	}
+}
+
+void	Server::handleNick(Client &client, const std::string &params)
+{
+	std::vector<std::string> p = parseParams(params);
+	if (p.empty() || p[0].empty())
+	{
+		sendToClient(client.getFd(), ERR_NONICKNAMEGIVEN(client.getNickname().empty() ? "*" : client.getNickname()));
+		return ;
+	}
+	std::string newNick = p[0];
+	if (isNickTaken(newNick) && client.getNickname() != newNick)
+	{
+		sendToClient(client.getFd(), ERR_NICKNAMEINUSE(client.getNickname().empty() ? "*" : client.getNickname(), newNick));
+		return ;
+	}
+
+	std::string oldPrefix = client.getPrefix();
+	client.setNickname(newNick);
+
+	if (client.isRegistered())
+	{
+		std::string notify = ":" + oldPrefix + " NICK :" + newNick + "\r\n";
+		sendToClient(client.getFd(), notify);
+
+		std::set<int> notified;
+		notified.insert(client.getFd());
+		for (std::map<std::string, Channel*>::iterator it = _channels.begin();
+				it != _channels.end(); ++it)
+		{
+			if (it->second->isClientInChannel(client.getFd()))
+				it->second->broadcast(notify, this, client.getFd(), &notified);
+		}
+	}
+	else
+	{
+		_checkRegistration(client);
+	}
+}
+
+void	Server::handleUser(Client &client, const std::string &params)
+{
+	if (client.isRegistered())
+	{
+		sendToClient(client.getFd(), ERR_ALREADYREGISTRED(client.getNickname().empty() ? "*" : client.getNickname()));
+		return ;
+	}
+	std::vector<std::string> p = parseParams(params);
+	if (p.size() < 4)
+	{
+		sendToClient(client.getFd(), ERR_NEEDMOREPARAMS(client.getNickname().empty() ? "*" : client.getNickname(), "USER"));
+		return ;
+	}
+	client.setUsername(p[0]);
+	client.setRealname(p[3]);
+	_checkRegistration(client);
+}
+
+void	Server::handleJoin(Client &client, const std::string &params)
+{
+	if (!client.isRegistered())
+	{
+		sendToClient(client.getFd(), ERR_NOTREGISTERED(client.getNickname().empty() ? "*" : client.getNickname()));
+		return ;
+	}
+	std::vector<std::string> p = parseParams(params);
+	if (p.empty() || p[0].empty())
+	{
+		sendToClient(client.getFd(), ERR_NEEDMOREPARAMS(client.getNickname(), "JOIN"));
+		return ;
+	}
+	std::string chanName = p[0];
+	std::string key = (p.size() > 1) ? p[1] : "";
+
+	if (chanName[0] != '#' && chanName[0] != '&')
+	{
+		sendToClient(client.getFd(), ERR_NOSUCHCHANNEL(client.getNickname(), chanName));
+		return ;
+	}
+
+	Channel *chan = getChannel(chanName);
+	if (!chan)
+	{
+		chan = new Channel(chanName);
+		chan->addClient(&client);
+		chan->addOperator(client.getFd());
+		addChannel(chan);
+	}
+	else
+	{
+		if (chan->isClientInChannel(client.getFd()))
+			return ;
+		if (chan->isInviteOnlyChannel() && !chan->isInvited(client.getFd()))
+		{
+			sendToClient(client.getFd(), ERR_INVITEONLYCHAN(client.getNickname(), chanName));
+			return ;
+		}
+		if (chan->hasPassword() && chan->getPassword() != key)
+		{
+			sendToClient(client.getFd(), ERR_BADCHANNELKEY(client.getNickname(), chanName));
+			return ;
+		}
+		if (chan->hasLimit() && chan->getUserCount() >= chan->getLimit())
+		{
+			sendToClient(client.getFd(), ERR_CHANNELISFULL(client.getNickname(), chanName));
+			return ;
+		}
+		chan->addClient(&client);
+		chan->removeInvite(client.getFd());
+	}
+
+	std::string joinMsg = ":" + client.getPrefix() + " JOIN :" + chanName + "\r\n";
+	chan->broadcast(joinMsg, this);
+
+	if (!chan->getTopic().empty())
+		sendToClient(client.getFd(), ":ft_irc 332 " + client.getNickname() + " " + chanName + " :" + chan->getTopic() + "\r\n");
+
+	std::string names = "";
+	const std::map<int, Client*> &clients = chan->getClients();
+	for (std::map<int, Client*>::const_iterator it = clients.begin(); it != clients.end(); ++it)
+	{
+		if (!names.empty())
+			names += " ";
+		if (chan->isOperator(it->first))
+			names += "@";
+		names += it->second->getNickname();
+	}
+	sendToClient(client.getFd(), RPL_NAMREPLY(client.getNickname(), chanName, names));
+	sendToClient(client.getFd(), RPL_ENDOFNAMES(client.getNickname(), chanName));
+}
+
+void	Server::handlePart(Client &client, const std::string &params)
+{
+	if (!client.isRegistered())
+	{
+		sendToClient(client.getFd(), ERR_NOTREGISTERED(client.getNickname().empty() ? "*" : client.getNickname()));
+		return ;
+	}
+	std::vector<std::string> p = parseParams(params);
+	if (p.empty() || p[0].empty())
+	{
+		sendToClient(client.getFd(), ERR_NEEDMOREPARAMS(client.getNickname(), "PART"));
+		return ;
+	}
+	std::string chanName = p[0];
+	std::string reason = (p.size() > 1) ? p[1] : client.getNickname();
+
+	Channel *chan = getChannel(chanName);
+	if (!chan)
+	{
+		sendToClient(client.getFd(), ERR_NOSUCHCHANNEL(client.getNickname(), chanName));
+		return ;
+	}
+	if (!chan->isClientInChannel(client.getFd()))
+	{
+		sendToClient(client.getFd(), ERR_NOTONCHANNEL(client.getNickname(), chanName));
+		return ;
+	}
+
+	std::string partMsg = ":" + client.getPrefix() + " PART " + chanName + " :" + reason + "\r\n";
+	chan->broadcast(partMsg, this);
+	chan->removeClient(client.getFd());
+	if (chan->getUserCount() == 0)
+		removeChannel(chanName);
+}
+
+void	Server::handlePrivmsg(Client &client, const std::string &params)
+{
+	if (!client.isRegistered())
+	{
+		sendToClient(client.getFd(), ERR_NOTREGISTERED(client.getNickname().empty() ? "*" : client.getNickname()));
+		return ;
+	}
+	std::vector<std::string> p = parseParams(params);
+	if (p.empty() || p[0].empty())
+	{
+		sendToClient(client.getFd(), ERR_NORECIPIENT(client.getNickname()));
+		return ;
+	}
+	if (p.size() < 2 || p[1].empty())
+	{
+		sendToClient(client.getFd(), ERR_NOTEXTTOSEND(client.getNickname()));
+		return ;
+	}
+	std::string target = p[0];
+	std::string text = p[1];
+
+	if (target[0] == '#' || target[0] == '&')
+	{
+		Channel *chan = getChannel(target);
+		if (!chan)
+		{
+			sendToClient(client.getFd(), ERR_NOSUCHCHANNEL(client.getNickname(), target));
+			return ;
+		}
+		if (!chan->isClientInChannel(client.getFd()))
+		{
+			sendToClient(client.getFd(), ERR_CANNOTSENDTOCHAN(client.getNickname(), target));
+			return ;
+		}
+		std::string msg = ":" + client.getPrefix() + " PRIVMSG " + target + " :" + text + "\r\n";
+		chan->broadcast(msg, this, client.getFd());
+	}
+	else
+	{
+		Client *targetClient = getClientByNick(target);
+		if (!targetClient)
+		{
+			sendToClient(client.getFd(), ERR_NOSUCHNICK(client.getNickname(), target));
+			return ;
+		}
+		std::string msg = ":" + client.getPrefix() + " PRIVMSG " + target + " :" + text + "\r\n";
+		sendToClient(targetClient->getFd(), msg);
+	}
+}
+
+void	Server::handleNotice(Client &client, const std::string &params)
+{
+	if (!client.isRegistered())
+		return ;
+	std::vector<std::string> p = parseParams(params);
+	if (p.size() < 2 || p[0].empty() || p[1].empty())
+		return ;
+	std::string target = p[0];
+	std::string text = p[1];
+
+	if (target[0] == '#' || target[0] == '&')
+	{
+		Channel *chan = getChannel(target);
+		if (!chan || !chan->isClientInChannel(client.getFd()))
+			return ;
+		std::string msg = ":" + client.getPrefix() + " NOTICE " + target + " :" + text + "\r\n";
+		chan->broadcast(msg, this, client.getFd());
+	}
+	else
+	{
+		Client *targetClient = getClientByNick(target);
+		if (!targetClient)
+			return ;
+		std::string msg = ":" + client.getPrefix() + " NOTICE " + target + " :" + text + "\r\n";
+		sendToClient(targetClient->getFd(), msg);
+	}
+}
+
+Channel*	Server::getChannel(const std::string &name)
+{
+	std::map<std::string, Channel*>::iterator it = _channels.find(name);
+	if (it != _channels.end())
+		return (it->second);
+	return (NULL);
+}
+
+void	Server::addChannel(Channel *channel)
+{
+	if (channel)
+		_channels[channel->getName()] = channel;
+}
+
+void	Server::removeChannel(const std::string &name)
+{
+	std::map<std::string, Channel*>::iterator it = _channels.find(name);
+	if (it != _channels.end())
+	{
+		delete it->second;
+		_channels.erase(it);
+	}
+}
+
+const std::map<std::string, Channel*>&	Server::getChannels(void) const
+{
+	return (_channels);
 }
 
 /*
