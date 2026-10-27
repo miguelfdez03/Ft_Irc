@@ -63,3 +63,4 @@ void handleTopic(Server &server, Client &client, const std::vector<std::string> 
     // Retransmitir a todos los miembros de la sala
     std::string topicMsg = ":" + client.getPrefix() + " TOPIC " + chanName + " :" + params[1] + "\r\n";
     chan->broadcast(topicMsg, &server);
+}

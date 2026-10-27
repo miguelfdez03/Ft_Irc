@@ -69,8 +69,7 @@ public:
     // Channel invitations
     void                    addInvite(const std::string &channelName);
     void                    removeInvite(const std::string &channelName);
-    bool                    isInvitedTo(
-    const 					std::string &channelName) const;
+    bool                    isInvitedTo(const std::string &channelName) const;
 };
 
 #endif
