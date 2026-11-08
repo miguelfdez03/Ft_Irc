@@ -1,4 +1,4 @@
-#include "../includes/Server.hpp"
+#include "Server.hpp"
 #include <csignal>
 #include <cstdlib>
 #include <iostream>

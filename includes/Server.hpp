@@ -64,7 +64,7 @@ class Server
 
 		// ─── Bucle Principal y Gestión de Clientes ───────────────────────── //
 		void	run(void);
-		void	removeClient(int fd);
+		void	removeClient(int fd, const std::string &quitReason = "Client Quit");
 		void	sendToClient(int fd, const std::string &msg);
 
 		// ─── Gestión de Canales ─────────────────────────────────────────── //

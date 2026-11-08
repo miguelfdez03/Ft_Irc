@@ -1,7 +1,7 @@
-#include "../includes/OperatorCommands.hpp"
-#include "../includes/Channel.hpp"
-#include "../includes/Client.hpp"
-#include "../includes/Server.hpp"
+#include "OperatorCommands.hpp"
+#include "Channel.hpp"
+#include "Client.hpp"
+#include "Server.hpp"
 
 void handleTopic(Server &server, Client &client, const std::vector<std::string> &params) {
     // 1. Valida parametros minimos,
