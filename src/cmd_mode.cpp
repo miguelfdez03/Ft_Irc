@@ -26,16 +26,34 @@ void handleMode(Server &server, Client &client, const std::vector<std::string> &
         return;
     }
 
-    // 1. Consulta simple de modos: MODE #canal
+    // 1. Consulta simple de modos: MODE #canal (arreglo para mostrar parametros)
     if (params.size() == 1)
     {
         std::string modeStr = "+";
+        std::string modeParams = "";
+
         if (chan->isInviteOnlyChannel()) modeStr += "i";
         if (chan->isTopicRestricted()) modeStr += "t";
-        if (chan->hasPassword()) modeStr += "k";
-        if (chan->hasLimit()) modeStr += "l";
+        if (chan->hasPassword())
+        {
+            modeStr += "k";
+            modeParams += " " + chan->getPassword();
+        }
+        if (chan->hasLimit())
+        {
+            modeStr += "l";
+            std::ostringstream oss;
+            oss << chan->getLimit();
+            modeParams += " " + oss.str();
+        }
+        
+        //si no hay ningun modo activo, dejamos cadena vacia para no enviar un +
+        if (modeStr== "+")
+            modeStr = "";
+        //si no hay modos, añadimos un espacio delante para separarlo del target en la respuesta
+        std::string fullMode = modeStr.empty() ? "" : (" " + modeStr + modeParams);
 
-        server.sendToClient(client.getFd(), ":ft_irc 324 " + client.getNickname() + " " + target + " " + modeStr + "\r\n");
+        server.sendToClient(client.getFd(), ":ft_irc 324 " + client.getNickname() + " " + target + " " + modeStr + modeParams + "\r\n");
         return;
     }
 
@@ -49,43 +67,86 @@ void handleMode(Server &server, Client &client, const std::vector<std::string> &
     std::string modeFlags = params[1];
     size_t paramIndex = 2;
     bool adding = true;
+    //control para agrupacion de signos (+o-)
+    char currentSign = '\0';
     std::string appliedModes = "";
     std::vector<std::string> appliedParams;
+
 
     for (size_t i = 0; i < modeFlags.size(); ++i)
     {
         char c = modeFlags[i];
+
+        //deteccion de direccion (+ para activar, - para desactivar)
         if (c == '+') { adding = true; continue; }
         if (c == '-') { adding = false; continue; }
 
         switch (c)
         {
+            /*case i: modo invite only "determina si el canal es privado o publico,
+                si esta activo "+i" los USER no pueden entrar con join
+                a menos que el operador use invite.
+                llama a setInviteOnly con adding, concatena string de notificacion +i -i para la sala*/
             case 'i':
                 chan->setInviteOnly(adding);
-                appliedModes += (adding ? "+i" : "-i");
+                if (currentSign != (adding ? '+' : '-'))
+                {
+                    currentSign = (adding ? '+' : '-');
+                    appliedModes += currentSign;
+                }
+                appliedModes += 'i';
                 break;
 
+            /*case t: restriccion de topic, controla quien puede cambiar el tema del canal.
+                con +t unicamente operadores de canal (@) pueden usar topic para modificarlo
+                con -t cualquier usuario que este dentro del canal puede cambiar el topic
+                Logica: actualiza el flag interno con setTopicRestricted(adding) y guarda
+                el modo para el broadcast (+t -t)*/
             case 't':
                 chan->setTopicRestricted(adding);
-                appliedModes += (adding ? "+t" : "-t");
+                if (currentSign != (adding ? '+' : '-'))
+                {
+                    currentSign = (adding ? '+' : '-');
+                    appliedModes += currentSign;
+                }
+                appliedModes += 't';
                 break;
 
+            /*case k: contraseña del canal, establece o quita una contraseña de acceso para entrar con join.
+                + activa: obligatorio pasar la contraseña como argumento.
+                - desactiva: no requiere contraseña obligatoria.
+                logica: si adding es +k comprueba L118 para evitar leer fuera de los limites
+                    extrae la contraseña con L119 (guarda el valor y avanza)
+                    llama a L120 para almacenar la clave en el canal
+                    si adding es -k, limpia la clave pasando cadena vacia con setPassword("")*/
             case 'k':
                 if (adding)
                 {
-                    if (paramIndex >= params.size()) break;
+                    if (paramIndex >= params.size()) break;//si no hay argumento para la palabra clave se ignora
                     std::string key = params[paramIndex++];
                     chan->setPassword(key);
-                    appliedModes += "+k";
-                    appliedParams.push_back(key);
+                    if (currentSign != '+') { currentSign = '+'; appliedModes += '+'; }
+                    appliedModes += 'k';
+                    appliedParams.push_back(key);//necesario para modificar el parametro por broadcas
                 }
                 else
                 {
-                    chan->setPassword("");
-                    appliedModes += "-k";
+                    if (paramIndex < params.size())
+                        paramIndex++; // Consumir parámetro si el cliente lo manda para no desfasar
+                    chan->setPassword("");//clave vacia indica no contraseña
+                    if (currentSign != '-') { currentSign = '-'; appliedModes += '-'; }
+                    appliedModes += 'k';
                 }
                 break;
 
+            /*case o: modo operador, rango de operador +o o lo retira -o a usuario concreto
+                el operador adquiere el simbolo '@' y puede usar cualquier comando
+                obligatorio pasar el nickname del usuario objetivo
+                comprueba si pasaron un nick, consume el nick objetivo y avanza el cursor
+                busca al cliente en el servidor, filtro de seguridad(debe existir y estar dentro del canal)
+                si es +o addOperatore mete el FD en el set de operadores
+                si es -o removeOperator saca el FD del set de operadores
+                añade el nick para reflejar a quien se le dio/quito rango*/    
             case 'o':
                 if (paramIndex < params.size())
                 {
@@ -95,12 +156,22 @@ void handleMode(Server &server, Client &client, const std::vector<std::string> &
                     {
                         if (adding) chan->addOperator(tClient->getFd());
                         else chan->removeOperator(tClient->getFd());
-                        appliedModes += (adding ? "+o" : "-o");
+                        
+                        if (currentSign != (adding ? '+' : '-'))
+                        {
+                            currentSign = (adding ? '+' : '-');
+                            appliedModes += currentSign;
+                        }
+                        appliedModes += 'o';
                         appliedParams.push_back(targetNick);
                     }
                 }
                 break;
 
+            /*case l: user limit, fija tope de conexiones simultaneas en la sala (+l 10)
+                si esta lleno nadie puede entrar hasta que alguien salga
+                con +, obligatorio pasar un numero entero positivo (+l 10 si)(+l -10 no)
+                con -, no requiere parametros*/
             case 'l':
                 if (adding)
                 {
@@ -109,18 +180,24 @@ void handleMode(Server &server, Client &client, const std::vector<std::string> &
                     if (limit > 0)
                     {
                         chan->setLimit(static_cast<size_t>(limit));
-                        appliedModes += "+l";
-                        std::ostringstream oss; oss << limit;
+                        if (currentSign != '+') { currentSign = '+'; appliedModes += '+'; }
+                        appliedModes += 'l';
+
+                        std::ostringstream oss;
+                        oss << limit;
                         appliedParams.push_back(oss.str());
                     }
                 }
                 else
                 {
                     chan->setLimit(0);
-                    appliedModes += "-l";
+                    if (currentSign != '-') { currentSign = '-'; appliedModes += '-'; }
+                    appliedModes += 'l';
                 }
                 break;
 
+            /*maneja cualquier letra que no tenga nada que ver con los comandos, manda error
+                y devuelve error y la letra o comando no reconocido*/
             default:
                 server.sendToClient(client.getFd(), ":ft_irc 472 " + client.getNickname() + " " + std::string(1, c) + " :is unknown mode char to me\r\n");
                 break;
