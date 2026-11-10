@@ -55,4 +55,6 @@ void handleKick(Server &server, Client &client, const std::vector<std::string> &
     std::string kickMsg = ":" + client.getPrefix() + " KICK " + chanName + " " + targetNick + " :" + reason + "\r\n";
     chan->broadcast(kickMsg, &server);
     chan->removeClient(targetClient->getFd());
+    if (chan->getUserCount() == 0)
+        server.removeChannel(chanName);
 }
