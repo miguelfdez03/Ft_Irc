@@ -79,9 +79,14 @@ void	Server::handleNick(Client &client, const std::string &params)
 	if (!validNick)
 	{
 		sendToClient(client.getFd(), ERR_ERRONEUSNICKNAME(client.getNickname().empty() ? "*" : client.getNickname(), newNick));
+		sendToClient(client.getFd(), ":" + getServerName() + " NOTICE " + (client.getNickname().empty() ? "*" : client.getNickname())
+			+ " :*** Invalid Nickname. Rules: max 9 chars, cannot start with a digit or '-', only letters, digits and []\\`_^{|}-\r\n");
 		return ;
 	}
-	if (isNickTaken(newNick) && client.getNickname() != newNick)
+	// Mismo nick que el actual: no hay nada que cambiar (evita un NICK redundante)
+	if (client.getNickname() == newNick)
+		return ;
+	if (isNickTaken(newNick))
 	{
 		sendToClient(client.getFd(), ERR_NICKNAMEINUSE(client.getNickname().empty() ? "*" : client.getNickname(), newNick));
 		return ;
@@ -106,6 +111,9 @@ void	Server::handleNick(Client &client, const std::string &params)
 	}
 	else
 	{
+		if (client.getUsername().empty())
+			sendToClient(client.getFd(), ":" + getServerName() + " NOTICE * :*** Nickname set to " + newNick
+				+ ". Now please send USER <username> <mode> <unused> :<realname>\r\n");
 		_checkRegistration(client);
 	}
 }

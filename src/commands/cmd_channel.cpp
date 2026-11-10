@@ -11,6 +11,7 @@ void	Server::handleJoin(Client &client, const std::string &params)
 	if (p.empty() || p[0].empty())
 	{
 		sendToClient(client.getFd(), ERR_NEEDMOREPARAMS(client.getNickname(), "JOIN"));
+		sendToClient(client.getFd(), ":" + getServerName() + " NOTICE " + client.getNickname() + " :*** Usage: JOIN #<channel> [<key>]\r\n");
 		return ;
 	}
 	// Lista de canales separados por comas: "#a,#b [key1,key2]"
@@ -35,9 +36,13 @@ void	Server::handleJoin(Client &client, const std::string &params)
 	std::string chanName = p[0];
 	std::string key = (p.size() > 1) ? p[1] : "";
 
-	if (chanName[0] != '#' && chanName[0] != '&')
+	// Validar sintaxis del canal (# o &, entre 2 y 50 caracteres, sin espacios/comas/BEL)
+	if (chanName.size() < 2 || chanName.size() > 50 || (chanName[0] != '#' && chanName[0] != '&')
+		|| chanName.find_first_of(std::string(" ,\a")) != std::string::npos)
 	{
-		sendToClient(client.getFd(), ERR_NOSUCHCHANNEL(client.getNickname(), chanName));
+		sendToClient(client.getFd(), ERR_BADCHANMASK(client.getNickname(), chanName));
+		sendToClient(client.getFd(), ":" + getServerName() + " NOTICE " + client.getNickname()
+			+ " :Channel name needs to start by # or &, have 2-50 chars and no spaces, commas or BEL.\r\n");
 		return ;
 	}
 
@@ -103,6 +108,7 @@ void	Server::handlePart(Client &client, const std::string &params)
 	if (p.empty() || p[0].empty())
 	{
 		sendToClient(client.getFd(), ERR_NEEDMOREPARAMS(client.getNickname(), "PART"));
+		sendToClient(client.getFd(), ":" + getServerName() + " NOTICE " + client.getNickname() + " :*** Usage: PART <channel> [<reason>]\r\n");
 		return ;
 	}
 	// Lista de canales separados por comas: "#a,#b :motivo"
@@ -116,7 +122,7 @@ void	Server::handlePart(Client &client, const std::string &params)
 		return ;
 	}
 	std::string chanName = p[0];
-	std::string reason = (p.size() > 1) ? p[1] : client.getNickname();
+	std::string reason = (p.size() > 1) ? p[1] : "";
 
 	Channel *chan = getChannel(chanName);
 	if (!chan)
@@ -130,7 +136,7 @@ void	Server::handlePart(Client &client, const std::string &params)
 		return ;
 	}
 
-	std::string partMsg = ":" + client.getPrefix() + " PART " + chanName + " :" + reason + "\r\n";
+	std::string partMsg = ":" + client.getPrefix() + " PART " + chanName + (reason.empty() ? "" : " :" + reason) + "\r\n";
 	chan->broadcast(partMsg, this);
 	chan->removeClient(client.getFd());
 	if (chan->getUserCount() == 0)

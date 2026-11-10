@@ -5,6 +5,11 @@
 #include <cstdlib>
 #include <sstream>
 
+static void modeError(Server &server, Client &client, const std::string &msg)
+{
+    server.sendToClient(client.getFd(), ":ft_irc " + msg + "\r\n");
+}
+
 void handleMode(Server &server, Client &client, const std::vector<std::string> &params)
 {
     if (params.empty())
@@ -47,13 +52,14 @@ void handleMode(Server &server, Client &client, const std::vector<std::string> &
             modeParams += " " + oss.str();
         }
         
-        //si no hay ningun modo activo, dejamos cadena vacia para no enviar un +
-        if (modeStr== "+")
-            modeStr = "";
-        //si no hay modos, añadimos un espacio delante para separarlo del target en la respuesta
-        std::string fullMode = modeStr.empty() ? "" : (" " + modeStr + modeParams);
-
         server.sendToClient(client.getFd(), ":ft_irc 324 " + client.getNickname() + " " + target + " " + modeStr + modeParams + "\r\n");
+        return;
+    }
+
+    // Consulta de lista de baneos (irssi/HexChat/WeeChat la envían al entrar): no soportamos +b, lista vacía
+    if (params.size() == 2 && (params[1] == "b" || params[1] == "+b"))
+    {
+        modeError(server, client, "368 " + client.getNickname() + " " + target + " :End of channel ban list");
         return;
     }
 
@@ -122,7 +128,11 @@ void handleMode(Server &server, Client &client, const std::vector<std::string> &
             case 'k':
                 if (adding)
                 {
-                    if (paramIndex >= params.size()) break;//si no hay argumento para la palabra clave se ignora
+                    if (paramIndex >= params.size())
+                    {
+                        modeError(server, client, "461 " + client.getNickname() + " MODE :Not enough parameters");
+                        break;
+                    }
                     std::string key = params[paramIndex++];
                     chan->setPassword(key);
                     if (currentSign != '+') { currentSign = '+'; appliedModes += '+'; }
@@ -152,7 +162,11 @@ void handleMode(Server &server, Client &client, const std::vector<std::string> &
                 {
                     std::string targetNick = params[paramIndex++];
                     Client *tClient = server.getClientByNick(targetNick);
-                    if (tClient && chan->isClientInChannel(tClient->getFd()))
+                    if (!tClient)
+                        modeError(server, client, "401 " + client.getNickname() + " " + targetNick + " :No such nick/channel");
+                    else if (!chan->isClientInChannel(tClient->getFd()))
+                        modeError(server, client, "441 " + client.getNickname() + " " + targetNick + " " + target + " :They aren't on that channel");
+                    else
                     {
                         if (adding) chan->addOperator(tClient->getFd());
                         else chan->removeOperator(tClient->getFd());
@@ -166,6 +180,8 @@ void handleMode(Server &server, Client &client, const std::vector<std::string> &
                         appliedParams.push_back(targetNick);
                     }
                 }
+                else
+                    modeError(server, client, "461 " + client.getNickname() + " MODE :Not enough parameters");
                 break;
 
             /*case l: user limit, fija tope de conexiones simultaneas en la sala (+l 10)
@@ -175,9 +191,17 @@ void handleMode(Server &server, Client &client, const std::vector<std::string> &
             case 'l':
                 if (adding)
                 {
-                    if (paramIndex >= params.size()) break;
-                    int limit = std::atoi(params[paramIndex++].c_str());
-                    if (limit > 0)
+                    if (paramIndex >= params.size())
+                    {
+                        modeError(server, client, "461 " + client.getNickname() + " MODE :Not enough parameters");
+                        break;
+                    }
+                    std::string limitStr = params[paramIndex++];
+                    int limit = (limitStr.find_first_not_of("0123456789") == std::string::npos && limitStr.size() < 10)
+                                ? std::atoi(limitStr.c_str()) : 0;
+                    if (limit <= 0)
+                        modeError(server, client, "696 " + client.getNickname() + " " + target + " l " + limitStr + " :Invalid limit (must be a positive number)");
+                    else
                     {
                         chan->setLimit(static_cast<size_t>(limit));
                         if (currentSign != '+') { currentSign = '+'; appliedModes += '+'; }

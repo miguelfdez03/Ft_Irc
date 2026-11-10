@@ -71,6 +71,9 @@
 # define ERR_CHANNELISFULL(client, chan) \
 	(std::string(":") + SERVER_NAME + " 471 " + (client) + " " + (chan) + " :Cannot join channel (+l)\r\n")
 
+# define ERR_BADCHANMASK(client, chan) \
+	(std::string(":") + SERVER_NAME + " 476 " + (client) + " " + (chan) + " :Bad Channel Mask\r\n")
+
 # define ERR_INVITEONLYCHAN(client, chan) \
 	(std::string(":") + SERVER_NAME + " 473 " + (client) + " " + (chan) + " :Cannot join channel (+i)\r\n")
 

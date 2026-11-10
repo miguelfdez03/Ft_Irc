@@ -78,6 +78,8 @@ With **irssi**:
 ### Tests
 
 ```bash
+python3 tests/eval_checks.py ./ircserv       # 62 checks simulating the 42 evaluation sheet
+python3 tests/fuzz_test.py ./ircserv 1        # fuzzing / stress (use an ASan build to detect memory errors)
 python3 tests/stress_test.py 6667 password   # Ctrl+Z-like flood and kill -9 tests
 valgrind --leak-check=full --show-leak-kinds=all --track-fds=yes ./ircserv 6667 password
 ```

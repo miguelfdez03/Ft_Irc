@@ -42,6 +42,13 @@ void	Server::dispatchCommand(Client &client, const std::string &rawLine)
 			sendToClient(client.getFd(), ":" + getServerName() + " CAP * NAK :" + (params.size() > 5 ? params.substr(5) : "") + "\r\n");
 		// CAP END: no requiere respuesta
 	}
+	else if (cmd == "WHO")
+	{
+		// Los clientes lo envían tras JOIN; respuesta mínima y válida (lista vacía)
+		std::vector<std::string> w = parseParams(params);
+		sendToClient(client.getFd(), ":" + getServerName() + " 315 " + (client.getNickname().empty() ? "*" : client.getNickname())
+			+ " " + (w.empty() ? "*" : w[0]) + " :End of WHO list\r\n");
+	}
 	else if (cmd == "NICK")
 	{
 		handleNick(client, params);
