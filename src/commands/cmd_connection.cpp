@@ -28,17 +28,6 @@ void	Server::handleQuit(Client &client, const std::string &params)
 			reason = reason.substr(1);
 	}
 
-	// Enviar mensaje canónico de cierre según RFC
-	int fd = client.getFd();
-	std::string quitMsg = "ERROR :Closing Link: " + client.getHostname() + " (" + reason + ")\r\n";
-	sendToClient(fd, quitMsg);
-
-	// Vaciar el buffer de salida antes de cerrar el socket para que el cliente reciba el ERROR.
-	// OJO: si send() falla, _flushClientOutput ya elimina al cliente (y libera 'client'),
-	// así que no se puede volver a usar la referencia después.
-	_flushClientOutput(fd);
-
-	if (getClientByFd(fd))
-		removeClient(fd, reason);
+	removeClient(client.getFd(), reason);
 }
 

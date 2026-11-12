@@ -229,7 +229,7 @@ r = a.cmd("PART #m")
 check("PART sin estar -> 442", " 442 ana2 #m" in r, r)
 b.send("QUIT :adiós\r\n")
 rb = b.read(0.4)
-check("QUIT: ERROR Closing Link", "ERROR :Closing Link" in rb, rb)
+check("QUIT: cierra sin enviar ERROR", rb == "", rb)
 check("QUIT: lo ven los del canal", "QUIT :adiós" in e.read(), "")
 
 # ── 7. Cliente congelado (Ctrl+Z) y caída abrupta (kill -9) ──────────────────

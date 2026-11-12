@@ -15,6 +15,7 @@ private:
     bool                    _hasPassword;
     bool                    _isRegistered;
     bool                    _pendingDisconnect;
+    std::string             _quitReason;
     std::set<std::string>   _invitedTo;
     std::string             _inBuffer;
     std::string             _outBuffer;
@@ -38,6 +39,7 @@ public:
     bool                    hasPassword(void) const;
     bool                    isRegistered(void) const;
     bool                    isPendingDisconnect(void) const;
+    const std::string       &getQuitReason(void) const;
 
     // Setters
     void                    setNickname(const std::string &nick);
@@ -47,6 +49,7 @@ public:
     void                    setRegistered(bool registered);
     void                    setIP(const std::string &ip);
     void                    setPendingDisconnect(bool state);
+    void                    setQuitReason(const std::string &reason);
 
     // IRC prefix
     std::string             getPrefix(void) const;

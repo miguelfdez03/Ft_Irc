@@ -100,6 +100,11 @@ void	Server::_flushClientOutput(int fd)
 
 	if (outBuffer.empty())
 	{
+		if (client->isPendingDisconnect())
+		{
+			removeClient(fd, client->getQuitReason());
+			return ;
+		}
 		_setPollEvents(fd, POLLIN);
 		return ;
 	}
@@ -110,14 +115,21 @@ void	Server::_flushClientOutput(int fd)
 	// REGLA EVALUACIÓN: No mirar errno tras send()
 	if (sent <= 0)
 	{
-		removeClient(fd);
+		removeClient(fd, client->isPendingDisconnect() ? client->getQuitReason() : "Client Quit");
 		return ;
 	}
 
 	// Recortar únicamente los bytes transmitidos
 	client->trimOutBuffer(static_cast<size_t>(sent));
 	if (outBuffer.empty())
+	{
+		if (client->isPendingDisconnect())
+		{
+			removeClient(fd, client->getQuitReason());
+			return ;
+		}
 		_setPollEvents(fd, POLLIN);
+	}
 }
 
 /*
@@ -146,9 +158,12 @@ void	Server::_handleClient(int fd)
 	// 0 = desconexión ordenada por el cliente; < 0 = error en el socket.
 	if (bytes <= 0)
 	{
-		removeClient(fd);
+		removeClient(fd, client->isPendingDisconnect() ? client->getQuitReason() : "Client Quit");
 		return ;
 	}
+
+	if (client->isPendingDisconnect())
+		return ;
 
 	client->appendToInBuffer(std::string(buf, static_cast<size_t>(bytes)));
 
@@ -173,7 +188,7 @@ void	Server::_handleClient(int fd)
 		dispatchCommand(*client, line);
 
 		// Si el comando provocó desconexión (ej: QUIT), salir inmediatamente
-		if (_clients.find(fd) == _clients.end())
+		if (_clients.find(fd) == _clients.end() || client->isPendingDisconnect())
 			return ;
 	}
 }

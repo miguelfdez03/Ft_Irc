@@ -14,6 +14,7 @@ Client::Client(void)
       _hasPassword(false),
       _isRegistered(false),
       _pendingDisconnect(false),
+      _quitReason("Client Quit"),
       _invitedTo(),
       _inBuffer(""),
       _outBuffer("")
@@ -30,6 +31,7 @@ Client::Client(int fd, const std::string &hostname)
       _hasPassword(false),
       _isRegistered(false),
       _pendingDisconnect(false),
+      _quitReason("Client Quit"),
       _invitedTo(),
       _inBuffer(""),
       _outBuffer("")
@@ -46,6 +48,7 @@ Client::Client(const Client &other)
       _hasPassword(other._hasPassword),
       _isRegistered(other._isRegistered),
       _pendingDisconnect(other._pendingDisconnect),
+      _quitReason(other._quitReason),
       _invitedTo(other._invitedTo),
       _inBuffer(other._inBuffer),
       _outBuffer(other._outBuffer)
@@ -65,6 +68,7 @@ Client &Client::operator=(const Client &other)
         _hasPassword = other._hasPassword;
         _isRegistered = other._isRegistered;
         _pendingDisconnect = other._pendingDisconnect;
+        _quitReason = other._quitReason;
         _invitedTo = other._invitedTo;
         _inBuffer = other._inBuffer;
         _outBuffer = other._outBuffer;
@@ -126,6 +130,11 @@ bool Client::isPendingDisconnect(void) const
     return (_pendingDisconnect);
 }
 
+const std::string &Client::getQuitReason(void) const
+{
+    return (_quitReason);
+}
+
 /*
 ** SETTERS
 */
@@ -163,6 +172,11 @@ void Client::setIP(const std::string &ip)
 void Client::setPendingDisconnect(bool state)
 {
     _pendingDisconnect = state;
+}
+
+void Client::setQuitReason(const std::string &reason)
+{
+    _quitReason = reason;
 }
 
 /*
