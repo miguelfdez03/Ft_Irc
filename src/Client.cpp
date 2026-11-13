@@ -1,9 +1,5 @@
 #include "Client.hpp"
 
-/*
-** CONSTRUCTORS AND DESTRUCTOR
-*/
-
 Client::Client(void)
     : _fd(-1),
       _hostname(""),
@@ -74,12 +70,8 @@ Client &Client::operator=(const Client &other)
 
 Client::~Client(void)
 {
-    // Server::removeClient(fd) se encarga de cerrar el socket.
+    
 }
-
-/*
-** GETTERS
-*/
 
 int Client::getFd(void) const
 {
@@ -126,10 +118,6 @@ bool Client::isPendingDisconnect(void) const
     return (_pendingDisconnect);
 }
 
-/*
-** SETTERS
-*/
-
 void Client::setNickname(const std::string &nick)
 {
     _nickname = nick;
@@ -165,10 +153,6 @@ void Client::setPendingDisconnect(bool state)
     _pendingDisconnect = state;
 }
 
-/*
-** IRC PREFIX
-*/
-
 std::string Client::getPrefix(void) const
 {
     std::string nick = _nickname.empty() ? "*" : _nickname;
@@ -176,10 +160,6 @@ std::string Client::getPrefix(void) const
 
     return (nick + "!" + user + "@" + _hostname);
 }
-
-/*
-** INPUT BUFFER
-*/
 
 std::string &Client::getInBuffer(void)
 {
@@ -209,10 +189,6 @@ void Client::clearInBuffer(void)
     _inBuffer.clear();
 }
 
-/*
-** OUTPUT BUFFER
-*/
-
 std::string &Client::getOutBuffer(void)
 {
     return (_outBuffer);
@@ -240,10 +216,6 @@ void Client::clearOutBuffer(void)
 {
     _outBuffer.clear();
 }
-
-/*
-** CHANNEL INVITATIONS
-*/
 
 void Client::addInvite(const std::string &channelName)
 {

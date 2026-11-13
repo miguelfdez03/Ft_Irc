@@ -16,7 +16,6 @@ void	Server::handlePass(Client &client, const std::string &params)
 		return ;
 	}
 
-	// Extraer el argumento de contraseña (descartar prefijo ':' si lo tiene)
 	std::string pass = params;
 	size_t space = pass.find(' ');
 	if (space != std::string::npos)
@@ -35,12 +34,6 @@ void	Server::handlePass(Client &client, const std::string &params)
 	DEBUG_LOG("Client fd=" << client.getFd() << ": Password verified successfully");
 	_checkRegistration(client);
 }
-
-/*
-** ═══════════════════════════════════════════════════════════════════════════ **
-**                  GESTIÓN DE REGISTRO Y COMANDOS DE CANAL                   **
-** ═══════════════════════════════════════════════════════════════════════════ **
-*/
 
 void	Server::_checkRegistration(Client &client)
 {
@@ -68,7 +61,6 @@ void	Server::handleNick(Client &client, const std::string &params)
 	}
 	std::string newNick = p[0];
 
-	// Validar nick (RFC 2812): máx. 9 chars, no empieza por dígito/'-', solo chars permitidos
 	bool validNick = (newNick.size() <= 9 && !std::isdigit(static_cast<unsigned char>(newNick[0])) && newNick[0] != '-');
 	for (size_t i = 0; validNick && i < newNick.size(); ++i)
 	{
@@ -83,7 +75,7 @@ void	Server::handleNick(Client &client, const std::string &params)
 			+ " :*** Invalid Nickname. Rules: max 9 chars, cannot start with a digit or '-', only letters, digits and []\\`_^{|}-\r\n");
 		return ;
 	}
-	// Mismo nick que el actual: no hay nada que cambiar (evita un NICK redundante)
+
 	if (client.getNickname() == newNick)
 		return ;
 	if (isNickTaken(newNick))

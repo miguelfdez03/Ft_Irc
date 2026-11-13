@@ -1,11 +1,5 @@
 #include "Server.hpp"
 
-/*
-** ═══════════════════════════════════════════════════════════════════════════ **
-**                         CONSTRUCTOR Y DESTRUCTOR                            **
-** ═══════════════════════════════════════════════════════════════════════════ **
-*/
-
 Server::Server(int port, const std::string &password)
 	: _port(port), _password(password), _serverFd(-1)
 {
@@ -17,7 +11,6 @@ Server::~Server(void)
 {
 	DEBUG_LOG("Server destructor called");
 
-	// Liberar canales dinámicos
 	for (std::map<std::string, Channel*>::iterator it = _channels.begin();
 			it != _channels.end(); ++it)
 	{
@@ -25,7 +18,6 @@ Server::~Server(void)
 	}
 	_channels.clear();
 
-	// Cerrar sockets de clientes y liberar instancias dinámicas de Client
 	for (std::map<int, Client*>::iterator it = _clients.begin();
 			it != _clients.end(); ++it)
 	{
@@ -35,7 +27,6 @@ Server::~Server(void)
 	}
 	_clients.clear();
 
-	// Cerrar socket servidor de escucha
 	if (_serverFd >= 0)
 		close(_serverFd);
 }
@@ -69,12 +60,6 @@ const std::map<std::string, Channel*>&	Server::getChannels(void) const
 {
 	return (_channels);
 }
-
-/*
-** ═══════════════════════════════════════════════════════════════════════════ **
-**                      BÚSQUEDAS Y MÉTODOS AUXILIARES                         **
-** ═══════════════════════════════════════════════════════════════════════════ **
-*/
 
 Client*	Server::getClientByFd(int fd)
 {
@@ -116,4 +101,3 @@ const std::map<int, Client*>&	Server::getClients(void) const
 int			Server::getPort(void) const			{ return (_port); }
 std::string	Server::getPassword(void) const		{ return (_password); }
 std::string	Server::getServerName(void) const	{ return ("ft_irc"); }
-

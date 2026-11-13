@@ -5,14 +5,6 @@
 
 # define SERVER_NAME "ft_irc"
 
-/*
-** ═══════════════════════════════════════════════════════════════════════════ **
-**                      RESPUESTAS NUMÉRICAS RFC 2812                          **
-** ═══════════════════════════════════════════════════════════════════════════ **
-** Formato canónico: ":<server_name> <code> <target> <params...> :<mensaje>\r\n"
-*/
-
-// Respuestas de bienvenida (Fase de Registro)
 # define RPL_WELCOME(nick, prefix) \
 	(std::string(":") + SERVER_NAME + " 001 " + (nick) + " :Welcome to the IRC Network " + (prefix) + "\r\n")
 
@@ -25,7 +17,6 @@
 # define RPL_MYINFO(nick) \
 	(std::string(":") + SERVER_NAME + " 004 " + (nick) + " " + SERVER_NAME + " 1.0 o itkol\r\n")
 
-// Errores de Registro y Autenticación
 # define ERR_NOSUCHNICK(client, nick) \
 	(std::string(":") + SERVER_NAME + " 401 " + (client) + " " + (nick) + " :No such nick/channel\r\n")
 

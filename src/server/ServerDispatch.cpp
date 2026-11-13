@@ -1,10 +1,5 @@
 #include "Server.hpp"
 #include "OperatorCommands.hpp"
-/*
-** ═══════════════════════════════════════════════════════════════════════════ **
-**                      DESPACHADOR DE COMANDOS                                **
-** ═══════════════════════════════════════════════════════════════════════════ **
-*/
 
 void	Server::dispatchCommand(Client &client, const std::string &rawLine)
 {
@@ -13,11 +8,9 @@ void	Server::dispatchCommand(Client &client, const std::string &rawLine)
 	std::string	cmd = (spacePos != std::string::npos) ? line.substr(0, spacePos) : line;
 	std::string	params = (spacePos != std::string::npos) ? line.substr(spacePos + 1) : "";
 
-	// Normalizar el nombre del comando a MAYÚSCULAS
 	for (size_t i = 0; i < cmd.size(); ++i)
 		cmd[i] = static_cast<char>(std::toupper(static_cast<unsigned char>(cmd[i])));
 
-	// ─── Comandos de Autenticación y Red ──────────────────────────────────── //
 	if (cmd == "PASS")
 	{
 		handlePass(client, params);
@@ -40,11 +33,9 @@ void	Server::dispatchCommand(Client &client, const std::string &rawLine)
 			sendToClient(client.getFd(), ":" + getServerName() + " CAP * LS :\r\n");
 		else if (params.find("REQ") != std::string::npos)
 			sendToClient(client.getFd(), ":" + getServerName() + " CAP * NAK :" + (params.size() > 5 ? params.substr(5) : "") + "\r\n");
-		// CAP END: no requiere respuesta
 	}
 	else if (cmd == "WHO")
 	{
-		// Los clientes lo envían tras JOIN; respuesta mínima y válida (lista vacía)
 		std::vector<std::string> w = parseParams(params);
 		sendToClient(client.getFd(), ":" + getServerName() + " 315 " + (client.getNickname().empty() ? "*" : client.getNickname())
 			+ " " + (w.empty() ? "*" : w[0]) + " :End of WHO list\r\n");

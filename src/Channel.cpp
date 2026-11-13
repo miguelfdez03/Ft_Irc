@@ -2,8 +2,6 @@
 #include "Client.hpp"
 #include "Server.hpp"
 
-// Constructors and destructor
-
 Channel::Channel()
     : _name(""),
       _topic(""),
@@ -64,10 +62,8 @@ Channel &Channel::operator=(const Channel &copy)
 
 Channel::~Channel()
 {
-    // El servidor gestiona la memoria de los clientes.
-}
 
-// Getters
+}
 
 std::string Channel::getName() const
 {
@@ -119,8 +115,6 @@ const std::map<int, Client*>& Channel::getClients() const
     return (_clients);
 }
 
-// Setters
-
 void Channel::setTopic(const std::string &topic)
 {
     _topic = topic;
@@ -151,8 +145,6 @@ void Channel::setTopicRestricted(bool state)
     _modeTopicRestricted = state;
 }
 
-// Client management
-
 void Channel::addClient(Client *client)
 {
     if (client)
@@ -171,8 +163,6 @@ bool Channel::isClientInChannel(int fd) const
     return (_clients.find(fd) != _clients.end());
 }
 
-// Operator management
-
 void Channel::addOperator(int fd)
 {
     if (isClientInChannel(fd))
@@ -188,8 +178,6 @@ bool Channel::isOperator(int fd) const
 {
     return (_operators.find(fd) != _operators.end());
 }
-
-// Broadcast
 
 void Channel::broadcast(const std::string &message,
                         Server *server,
@@ -216,8 +204,6 @@ void Channel::broadcast(const std::string &message,
             notified->insert(targetFd);
     }
 }
-
-// Invitation management
 
 void Channel::addInvite(int fd)
 {

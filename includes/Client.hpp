@@ -27,7 +27,6 @@ public:
     Client &operator=(const Client &other);
     ~Client(void);
 
-    // Getters
     int                     getFd(void) const;
     const std::string       &getHostname(void) const;
     const std::string       &getNickname(void) const;
@@ -39,7 +38,6 @@ public:
     bool                    isRegistered(void) const;
     bool                    isPendingDisconnect(void) const;
 
-    // Setters
     void                    setNickname(const std::string &nick);
     void                    setUsername(const std::string &user);
     void                    setRealname(const std::string &real);
@@ -48,24 +46,20 @@ public:
     void                    setIP(const std::string &ip);
     void                    setPendingDisconnect(bool state);
 
-    // IRC prefix
     std::string             getPrefix(void) const;
 
-    // Input buffer
     std::string             &getInBuffer(void);
     const std::string       &getInBuffer(void) const;
     void                    appendToInBuffer(const std::string &data);
     void                    eraseInBuffer(size_t length);
     void                    clearInBuffer(void);
 
-    // Output buffer
     std::string             &getOutBuffer(void);
     const std::string       &getOutBuffer(void) const;
     void                    appendToOutBuffer(const std::string &data);
     void                    trimOutBuffer(size_t sentBytes);
     void                    clearOutBuffer(void);
 
-    // Channel invitations
     void                    addInvite(const std::string &channelName);
     void                    removeInvite(const std::string &channelName);
     bool                    isInvitedTo(const std::string &channelName) const;

@@ -3,16 +3,12 @@
 #include <cstdlib>
 #include <iostream>
 
-// ─── Signal handler for clean shutdown (SIGINT = Ctrl+C) ────────────────── //
-
 static void	signalHandler(int sig)
 {
 	(void)sig;
 	std::cout << "\nReceived signal, shutting down..." << std::endl;
 	g_running = false;
 }
-
-// ─── Argument validation ────────────────────────────────────────────────── //
 
 static bool	isValidPort(const std::string &portStr)
 {
@@ -26,8 +22,6 @@ static bool	isValidPort(const std::string &portStr)
 	long	port = std::atol(portStr.c_str());
 	return (port >= 1024 && port <= 65535);
 }
-
-// ─── Main ───────────────────────────────────────────────────────────────── //
 
 int	main(int argc, char **argv)
 {
@@ -51,7 +45,6 @@ int	main(int argc, char **argv)
 		return (1);
 	}
 
-	// Registrar señales
 	signal(SIGINT, signalHandler);
 	signal(SIGQUIT, signalHandler);
 

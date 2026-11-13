@@ -14,7 +14,7 @@ void	Server::handleJoin(Client &client, const std::string &params)
 		sendToClient(client.getFd(), ":" + getServerName() + " NOTICE " + client.getNickname() + " :*** Usage: JOIN #<channel> [<key>]\r\n");
 		return ;
 	}
-	// Lista de canales separados por comas: "#a,#b [key1,key2]"
+
 	if (p[0].find(',') != std::string::npos)
 	{
 		std::vector<std::string> chans, keys;
@@ -36,7 +36,6 @@ void	Server::handleJoin(Client &client, const std::string &params)
 	std::string chanName = p[0];
 	std::string key = (p.size() > 1) ? p[1] : "";
 
-	// Validar sintaxis del canal (# o &, entre 2 y 50 caracteres, sin espacios/comas/BEL)
 	if (chanName.size() < 2 || chanName.size() > 50 || (chanName[0] != '#' && chanName[0] != '&')
 		|| chanName.find_first_of(std::string(" ,\a")) != std::string::npos)
 	{
@@ -111,7 +110,7 @@ void	Server::handlePart(Client &client, const std::string &params)
 		sendToClient(client.getFd(), ":" + getServerName() + " NOTICE " + client.getNickname() + " :*** Usage: PART <channel> [<reason>]\r\n");
 		return ;
 	}
-	// Lista de canales separados por comas: "#a,#b :motivo"
+
 	if (p[0].find(',') != std::string::npos)
 	{
 		std::string item;
