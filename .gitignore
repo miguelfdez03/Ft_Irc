@@ -2,3 +2,11 @@ obj/
 *.o
 ircserv
 .vscode/
+.idea/
+.DS_Store
+*.log
+*.swp
+*~
+__pycache__/
+*.pyc
+
